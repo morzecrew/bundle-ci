@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Smoke hooks run in waves, side by side.** Each `wave-*/` directory in `smoke-hooks` becomes a `smoke-install` job of its own, named `smoke-install (wave-…)`, with a rig of its own. It runs the top-level hooks, then the wave's. A run takes as long as its longest wave, not the sum of every hook. A product with no `wave-*/` runs as before. `rehearse.sh` runs the waves one after another.
+
 ## [0.13.0] - 2026-11-26
 
 ### Added

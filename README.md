@@ -285,6 +285,29 @@ sudo morzer --verbose task run repair
 
 A hook is the product's own code and runs as root; it never prints a secret.
 
+#### Waves
+
+Each `wave-*/` directory in `smoke-hooks` is a `smoke-install` job of its own,
+named `smoke-install (wave-…)`, and the waves run side by side: the run takes
+the longest wave, not the sum. Each wave installs in a fresh rig, runs the
+top-level hooks, then its own `*.sh` in name order, each followed by a probe.
+Top-level hooks are the setup every wave needs, such as clients the wave's
+hooks connect through; a wave's hook needs nothing from another wave. With no
+`wave-*/`, one `smoke-install` runs every hook, as before.
+
+```text
+.github/smoke.d/
+├── 10-clients.sh          # every wave
+├── wave-transports/
+│   ├── 15-xhttp.sh
+│   └── 17-mkcp.sh
+└── wave-upstreams/
+    └── 36-upstreams.sh
+```
+
+`rehearse.sh` runs the waves one after another in one rig, so a wave's hooks
+leave the installation as they found it.
+
 `pre-apply/*.sh` in the same directory run earlier, inside `smoke.sh install`:
 after `morzer init` and the operator secrets, before the first `apply`, in
 name order. A failing one stops the install. They give the rig what a real

@@ -258,9 +258,11 @@ smoke() {
 smoke install "${rig_published}" "${from_pubkey}" "${pubkey}"
 smoke probe
 shopt -s nullglob
-hook_files=("${root}/${hooks}"/*.sh)
+# The waves one after another, in one rig: the top-level hooks, then each
+# wave-*/'s.
+hook_files=("${root}/${hooks}"/*.sh "${root}/${hooks}"/wave-*/*.sh)
 for hook in "${hook_files[@]}"; do
-	hook_name=$(basename "${hook}")
+	hook_name=${hook#"${root}/${hooks}/"}
 	echo "rehearse.sh: hook ${hook_name}"
 	if ! in_rig bash "/rig/smoke.d/${hook_name}"; then
 		in_rig bash /rig/smoke.sh diagnose || true

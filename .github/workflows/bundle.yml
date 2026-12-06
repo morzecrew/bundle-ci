@@ -96,7 +96,7 @@ on:
         type: string
         default: /__platform_healthz /health
       smoke-hooks:
-        description: The product's directory of smoke hooks (*.sh), run in the rig after the install, each followed by a probe
+        description: "The product's directory of smoke hooks (*.sh), run in the rig after the install, each followed by a probe; each wave-*/ in it is a smoke-install job of its own, which runs the top-level hooks and then the wave's"
         type: string
         default: .github/smoke.d
       smoke-update:
@@ -181,6 +181,7 @@ jobs:
       images: ${{ steps.archive.outputs.images }}
       project: ${{ steps.build.outputs.project }}
       package: ${{ steps.package.outputs.ref }}
+      waves: ${{ steps.waves.outputs.waves }}
     steps:
       - name: Install git, curl, ca-certificates and jq
         run: |
@@ -193,6 +194,21 @@ jobs:
           # scripts/version.sh describes the last bundle commit from the reachable tags.
           fetch-depth: 0
           persist-credentials: false
+
+      # One smoke-install job per wave-*/ of the smoke hooks, side by side;
+      # [""] is one job, for hooks in no wave.
+      - name: List the smoke waves
+        id: waves
+        env:
+          HOOKS: ${{ inputs.smoke-hooks }}
+        run: |
+          shopt -s nullglob
+          waves=()
+          for dir in "${HOOKS}"/wave-*/; do
+            waves+=("$(basename "${dir}")")
+          done
+          [ ${#waves[@]} -gt 0 ] || waves=("")
+          printf 'waves=%s\n' "$(printf '%s\n' "${waves[@]}" | jq -R . | jq -cs .)" >>"${GITHUB_OUTPUT}"
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -438,6 +454,13 @@ jobs:
   smoke-install:
     needs: build
     if: needs.build.outputs.proceed == 'true'
+    name: ${{ matrix.wave && format('smoke-install ({0})', matrix.wave) || 'smoke-install' }}
+    # Each wave installs in a rig of its own; one failing leaves the others
+    # running, so a run names every failing wave.
+    strategy:
+      fail-fast: false
+      matrix:
+        wave: ${{ fromJSON(needs.build.outputs.waves) }}
     runs-on: ${{ inputs.runs-on }}
     timeout-minutes: 45
     permissions:
@@ -446,7 +469,7 @@ jobs:
     env:
       # One rig per run and job, so two hosts running this job never share an
       # installation, and a rig left by a killed job meets nothing.
-      RIG: ${{ needs.build.outputs.project }}-smoke-${{ github.run_id }}-${{ github.run_attempt }}-install
+      RIG: ${{ needs.build.outputs.project }}-smoke-${{ github.run_id }}-${{ github.run_attempt }}-install${{ matrix.wave && format('-{0}', matrix.wave) || '' }}
     steps:
       # The product's checkout carries its smoke hooks.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -545,22 +568,24 @@ jobs:
         run: bash .bundle-ci/scripts/rig.sh exec "${RIG}" bash /rig/smoke.sh probe
 
       # The directory is copied whole to /rig/smoke.d, and its top-level *.sh
-      # run in name order, each followed by a probe; anything else in it is
-      # there for a hook to source. A hook sources /rig/smoke-lib.sh for what
-      # it shares with smoke.sh.
+      # run in name order, each followed by a probe, then this job's wave's;
+      # anything else in it is there for a hook to source. A hook sources
+      # /rig/smoke-lib.sh for what it shares with smoke.sh.
       - name: Run the product's smoke hooks
         env:
           HOOKS: ${{ inputs.smoke-hooks }}
+          WAVE: ${{ matrix.wave }}
         run: |
           shopt -s nullglob
           hooks=("${HOOKS}"/*.sh)
+          [ -z "${WAVE}" ] || hooks+=("${HOOKS}/${WAVE}"/*.sh)
           if [ ${#hooks[@]} -eq 0 ]; then
             echo "No smoke hooks in ${HOOKS}."
             exit 0
           fi
           rig() { bash .bundle-ci/scripts/rig.sh "$@"; }
           for hook in "${hooks[@]}"; do
-            name=$(basename "${hook}")
+            name=${hook#"${HOOKS}/"}
             echo "::group::${name}"
             rig exec "${RIG}" bash "/rig/smoke.d/${name}"
             rig exec "${RIG}" bash /rig/smoke.sh probe

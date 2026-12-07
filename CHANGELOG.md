@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.1] - 2026-12-07
+
+### Fixed
+
+- Bundles build again: the tools install Ubuntu's security update of zstd, `1.5.5+dfsg2-2ubuntu0.1`. It replaced the pinned `1.5.5+dfsg2-2build1.1`, which then left the archive's index, so `apt-get install` refused the pin and every build failed before packing.
+
 ## [0.14.0] - 2026-12-06
 
 ### Added
@@ -189,7 +195,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `scripts/rehearse.sh` runs the smoke jobs' install, hooks, update and rollback on a workstation, from a product's root.
 - A product names its component keys, schema label, operator secrets and probe paths as inputs, and adds its own smoke checks as hooks in `.github/smoke.d`.
 
-[Unreleased]: https://github.com/morzecrew/bundle-ci/compare/v0.14.0...HEAD
+[Unreleased]: https://github.com/morzecrew/bundle-ci/compare/v0.14.1...HEAD
+[0.14.1]: https://github.com/morzecrew/bundle-ci/compare/v0.14.0...v0.14.1
 [0.14.0]: https://github.com/morzecrew/bundle-ci/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/morzecrew/bundle-ci/compare/v0.12.2...v0.13.0
 [0.12.2]: https://github.com/morzecrew/bundle-ci/compare/v0.12.1...v0.12.2

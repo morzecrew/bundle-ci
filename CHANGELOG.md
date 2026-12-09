@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A bundle made for a Mac alone can be smoke-tested and published.** `bundle.yml` takes `smoke-platform: darwin`, which installs the archive on a GitHub-hosted Apple-silicon Mac, then runs `morzer doctor` and the smoke hooks there, in place of the Linux rigs. It runs no `smoke-update`.
+
 ## [0.14.1] - 2026-12-07
 
 ### Fixed

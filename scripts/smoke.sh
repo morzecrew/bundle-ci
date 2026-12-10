@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #
 # Smoke-test a bundle archive the way a machine installs it: inside a rig, as
-# root, with what smoke-lib.sh reads from /rig/smoke.env.
+# root, with what smoke-lib.sh reads from /rig/smoke.env; or, for a bundle made
+# for a Mac, on the Mac itself, with no Docker (`install`, `doctor`, `diagnose`).
 #
 #   smoke.sh install <archive> <pubkey>...  fresh `sudo morzer init` and `apply`
 #   smoke.sh update <archive>               `sudo morzer update` to the archive
@@ -10,7 +11,8 @@
 #   smoke.sh manifest <archive>             the archive's manifest.yaml
 #   smoke.sh rollback <published> <new>     `sudo morzer rollback` from <new> to <published>
 #   smoke.sh tamper <archive>               `sudo morzer update` refuses altered copies
-#   smoke.sh diagnose                       `morzer status` and the Compose logs
+#   smoke.sh doctor                         `morzer status`, and `morzer doctor` fails nothing
+#   smoke.sh diagnose                       `morzer status` and the Compose logs (a Mac: morzer's)
 #   smoke.sh free-disk                      room for the release's disk requirement
 #
 # `install` and `update` first pull every image the archive pins, retrying,
@@ -21,7 +23,11 @@
 # SMOKE_OPERATOR_SECRETS, the secrets only an operator sets, from `random`;
 # `init` generates the rest, and nothing here prints a secret. Last, before the
 # first `apply`, it runs the product's pre-apply hooks,
-# SMOKE_HOOKS/pre-apply/*.sh, in name order.
+# SMOKE_HOOKS/pre-apply/*.sh, in name order. On a Mac it pulls nothing, as
+# morzer fetches each launchd service's payload itself, and tells `init` to go
+# on with FileVault off, as a hosted Mac has it.
+# `doctor` fails on any check that fails but secrets.disk-encryption, for the
+# same FileVault.
 # `rollback` passes when the rollback succeeds, or when morzer refuses it
 # (exit 9) and either the new archive declares `rollback_safe: false` or the
 # two archives produce different database schemas.
@@ -48,9 +54,15 @@ install_release() {
 	read -ra init_args <<<"${SMOKE_INIT_ARGS}"
 	drop_undeclared "${archive}"
 
-	pull_images "${archive}"
+	local platform_args=()
+	if [ "$(uname -s)" = Darwin ]; then
+		platform_args=(--allow-unencrypted-disk)
+	else
+		pull_images "${archive}"
+	fi
 	sudo morzer init --mode dev --release "${archive}" --require-signature \
-		--no-recovery-recipient --install-units=false "${keys[@]}" ${init_args[@]+"${init_args[@]}"}
+		--no-recovery-recipient --install-units=false ${platform_args[@]+"${platform_args[@]}"} \
+		"${keys[@]}" ${init_args[@]+"${init_args[@]}"}
 
 	for name in ${SMOKE_OPERATOR_SECRETS}; do
 		random | sudo morzer secret set "${name}"
@@ -101,10 +113,11 @@ drop_undeclared() {
 # An archive's manifest.yaml: the shallowest one it holds.
 manifest_of() {
 	local manifest
-	manifest=$(tar -I zstd -tf "$1" | grep -E '(^|/)manifest\.yaml$' | awk '{ print length, $0 }' \
+	# zstd piped, not tar -I: a Mac's tar takes -I for a file list.
+	manifest=$(zstd -dc "$1" | tar -tf - | grep -E '(^|/)manifest\.yaml$' | awk '{ print length, $0 }' \
 		| sort -n | sed -n '1s/^[0-9]* //p')
 	[ -n "${manifest}" ] || die "$1 holds no manifest.yaml"
-	tar -I zstd -xOf "$1" "${manifest}"
+	zstd -dc "$1" | tar -xOf - "${manifest}"
 }
 
 # A field an archive's manifest declares, by its key: `rollback_safe`,
@@ -214,8 +227,26 @@ free_disk() {
 	df -h /
 }
 
+# What the release's health checks say, with the rest of `doctor`: the check
+# after the install on a Mac, which has no health port to probe. A hosted Mac
+# runs with FileVault off, which init was told, so that failure is the Mac's.
+doctor() {
+	local out failed
+	sudo morzer status
+	out=$(sudo morzer doctor --json) || true
+	jq -r '.data.results[] | select(.status != "ok") | "\(.status) \(.id): \(.message // "") \(.remedy // "")"' <<<"${out}" || true
+	failed=$(jq -er '[.data.results[] | select(.status == "fail" and .id != "secrets.disk-encryption") | .id] | join(" ")' \
+		<<<"${out}") || die "morzer doctor printed no report"
+	[ -z "${failed}" ] || die "morzer doctor failed: ${failed}"
+	echo "smoke.sh: doctor fails nothing but secrets.disk-encryption, as a hosted Mac has FileVault off"
+}
+
 diagnose() {
 	sudo morzer status || true
+	if [ "$(uname -s)" = Darwin ]; then
+		sudo morzer logs --tail 200 || true
+		return 0
+	fi
 	[ -n "${SMOKE_PROJECT:-}" ] || return 0
 	sudo docker compose -p "${SMOKE_PROJECT}" ps -a || true
 	sudo docker compose -p "${SMOKE_PROJECT}" logs --no-color --timestamps || true
@@ -235,6 +266,7 @@ update)
 	sudo morzer --verbose update --allow-older "$2"
 	;;
 probe) probe ;;
+doctor) doctor ;;
 pins)
 	[ $# -eq 2 ] || die "usage: smoke.sh pins <archive>"
 	pins_of "$2"
@@ -253,5 +285,5 @@ tamper)
 	;;
 free-disk) free_disk ;;
 diagnose) diagnose ;;
-*) die "usage: smoke.sh install|update|probe|pins|manifest|rollback|tamper|diagnose|free-disk" ;;
+*) die "usage: smoke.sh install|update|probe|doctor|pins|manifest|rollback|tamper|diagnose|free-disk" ;;
 esac

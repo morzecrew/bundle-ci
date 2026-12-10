@@ -3,7 +3,8 @@
 # scripts/tools.sh's downloads, with `curl` replaced by a stub that logs its
 # arguments: a GITHUB_TOKEN (or GH_TOKEN) goes along as a bearer header, and
 # without one no header is sent. The stub's file fails the checksum, so
-# nothing is installed.
+# nothing is installed. On a Mac (a `uname` stub) it asks for darwin/arm64's
+# sops, and refuses a tool it pins for Linux alone.
 #
 #   bash tests/tools/run.sh
 set -euo pipefail
@@ -45,6 +46,20 @@ check "so does GH_TOKEN" grep -qF -- '-H Authorization: Bearer gh-t0ken' "${work
 run
 no_header() { ! grep -q Authorization "${work}/log"; }
 check "no token, no header" no_header
+
+mkdir -p "${work}/mac"
+printf '#!/usr/bin/env bash\necho Darwin\n' >"${work}/mac/uname"
+chmod +x "${work}/mac/uname"
+mac() { # <tool>: tools.sh on a Mac; its status
+	: >"${work}/log"
+	status=0
+	env -u GITHUB_TOKEN -u GH_TOKEN LOG="${work}/log" BIN_DIR="${work}/out" PATH="${work}/mac:${work}/bin:${PATH}" \
+		bash "${repo}/scripts/tools.sh" "$1" >/dev/null 2>&1 || status=$?
+}
+mac sops
+check "on a Mac it asks for darwin/arm64's sops" grep -q '/sops-v[0-9.]*\.darwin\.arm64$' "${work}/log"
+mac yq
+check "and refuses a tool pinned for Linux alone, fetching nothing" test "${status}" -eq 2 -a ! -s "${work}/log"
 
 if [ "${failures}" -ne 0 ]; then
 	echo "${failures} check(s) failed" >&2

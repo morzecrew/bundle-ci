@@ -20,7 +20,8 @@
 #
 # A hook starts with `. /rig/smoke-lib.sh` and has `die`, `random`,
 # `service_container` and `probe`. Nothing here, and nothing a hook does, may
-# print a secret.
+# print a secret. On a Mac (bundle.yml's smoke-install-darwin) there is no rig
+# and no /rig: the job sets SMOKE_* itself, and a hook sources "${SMOKE_LIB}".
 # shellcheck shell=bash
 
 if [ -f "${SMOKE_ENV:-/rig/smoke.env}" ]; then

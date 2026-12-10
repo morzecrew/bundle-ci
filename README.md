@@ -35,7 +35,7 @@ commit without the callers runs no workflow when tagged.
 |---|---|---|
 | `pin.yml` | resolve each component's `main` to a digest, commit a changed pin to the product's main; outputs `sha` | `contents: write`, `packages: read` |
 | `guard.yml` | refuse a release tag that is not `vX.Y.Z` on main; outputs `version` | `contents: read` |
-| `bundle.yml` | build, sign, `smoke-install` and `smoke-update` (which first checks that `morzer update` refuses a tampered copy); outputs `version`, `archive`, `proceed`, `images` | `contents: read`, `packages: read` |
+| `bundle.yml` | build, sign, `smoke-install` and `smoke-update` (which first checks that `morzer update` refuses a tampered copy), or, for a bundle made for a Mac alone, `smoke-install-darwin` ([below](#on-a-mac)); outputs `version`, `archive`, `proceed`, `images` | `contents: read`, `packages: read` |
 | `publish.yml` | push `:<version>`, move the channel, attest its build provenance (`attest: false` skips it, for a private repository on GitHub Free or Team); for a release, first tag each component image `bundle-<version>` | `contents: read`, `packages: write`, `id-token: write`, `attestations: write` |
 | `github-release.yml` | for a release, create the tag's GitHub release: the version's CHANGELOG section as notes, the signed archive attached | `contents: write` |
 | `retention.yml` | keep the last dev versions and drop untagged ones | a token secret that may delete package versions |
@@ -226,6 +226,7 @@ held in one that allows `main`.
 | `init-args` | — | what each smoke install adds to `morzer init`, split on whitespace: `--domain`, a `--set` for each parameter with no default, which `init` refuses without; a `--set` the installed release does not declare is left out, so a parameter the new release drops can stay for the published one |
 | `health-port`, `probe-paths` | `8081`, `/__platform_healthz /health` | what a probe asks the edge's loopback port for; empty `probe-paths` for a bundle that serves no HTTP, which leaves its manifest's health checks, run at every apply |
 | `smoke-hooks` | `.github/smoke.d` | the product's smoke hooks |
+| `smoke-platform` | `linux` | `darwin` smoke-tests a bundle made for `darwin/arm64` alone on a Mac, in place of the rigs ([below](#on-a-mac)); it needs `morzer-version` 0.24.0 or later |
 | `smoke-update` | `true` | `false` skips `smoke-update`, for a release that can't be updated to in place, such as one that renames a parameter with no default, and is installed again instead; set it back once that release is published to the channel `smoke-update` reads |
 | `dev-pubkey`, `release-pubkey` | — | the public keys the dev and release builds are verified with, and `smoke-update` trusts the published bundle by |
 | `ship-pubkey` | `false` | ship the public half of the key the build signs with as the bundle's `minisign.pub`, so `morzer init` given no key can trust a release on first use; needs `morzer-version` 0.15.0 or later. Each channel ships its own key, ephemeral, dev or release, so a bundle never carries one its signature doesn't match: don't commit a `minisign.pub` of your own |
@@ -324,6 +325,44 @@ sudo morzer config set smtp_host="$(ip -4 -o addr show docker0 | awk '{ sub("/.*
 
 They also run when `smoke-update` installs the published bundle, so they must
 fit it as well as the new one.
+
+#### On a Mac
+
+A bundle made for `darwin/arm64` alone, such as one on morzer's `launchd`
+runtime, can't install in a Linux rig. With `smoke-platform: darwin`,
+`smoke-install` and `smoke-update` don't run: `smoke-install-darwin` installs
+the archive on a GitHub-hosted Apple-silicon Mac (`macos-15`), which has no
+Docker and allows `sudo`, one job per wave as above. `publish.yml` waits for it
+as it waits for the rigs, since the caller's publish needs the bundle job.
+
+1. minisign, morzer (`morzer-version`) and sops for `darwin/arm64` go into
+   `/usr/local/bin`, each checked as on Linux, morzer by its signature. The job
+   makes that directory root's first: the hosted image makes it the runner's,
+   and root runs a tool only from a directory only root can change.
+2. `smoke.sh install` runs as in a rig, with `init-args`, `operator-secrets`
+   and the `pre-apply/*.sh` hooks, but pulls nothing, as morzer fetches each
+   service's payload itself, with no registry login, so a payload's image is
+   public; and it adds `--allow-unencrypted-disk`: a hosted Mac's disk is not
+   FileVault's.
+3. `apply` waits for the services' and the release's health checks, and no
+   probe follows: there is no health port to ask. `morzer status` and
+   `morzer doctor` follow the install and each hook instead, and any check
+   that fails fails the job, but `secrets.disk-encryption`, for the same
+   FileVault.
+
+The hooks run on the Mac itself, as the runner's user, who has `sudo`: a Mac's
+root volume is read-only, so there is no `/rig`. A hook sources
+`"${SMOKE_LIB}"`, which gives it `die` and `random`, and `SMOKE_HOOKS` names
+the directory. A pre-apply hook gives the Mac what the rig's give a rig, without
+Docker: a stand-in for a server the release's health check reaches, as a
+process left running for the rest of the job. A release that changes the Mac's
+network, a pf kill switch say, needs a pre-apply hook that lets the runner's
+own connections through first, or the job loses GitHub once `apply` starts it.
+
+There is no `smoke-update` on a Mac: it would need oras on the Mac and a
+tamper check its tools run, and the first release has nothing published to
+update from. `health-port`, `probe-paths`, `image-cache` and `smoke-update` do
+nothing there.
 
 ### Rehearsing on a workstation
 

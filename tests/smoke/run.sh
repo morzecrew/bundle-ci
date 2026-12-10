@@ -14,9 +14,11 @@
 # product's pre-apply hooks in name order, between the operator secrets and
 # the first `apply`, and stops at one that fails; and that it adds
 # SMOKE_INIT_ARGS to `morzer init`, less each `--set` of a parameter the
-# archive does not declare. And that `tamper` passes against a morzer
-# that checks the sums and the signature, and fails against one that updates
-# anyway or refuses for another reason.
+# archive does not declare. That on a Mac (a `uname` stub) `install` pulls
+# nothing and tells init to go on with FileVault off, and `doctor` fails on a
+# failing check but secrets.disk-encryption, and on no report. And that
+# `tamper` passes against a morzer that checks the sums and the signature,
+# and fails against one that updates anyway or refuses for another reason.
 set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -231,6 +233,46 @@ case "${out}" in
 *"declares no parameter legacy_host"*"declares no parameter type"*) ok "and names each one left out" ;;
 *) fail "and names each one left out: ${out}" ;;
 esac
+
+echo "# on a Mac, install pulls nothing and goes on with FileVault off"
+mac=${work}/mac
+mkdir -p "${mac}"
+printf '#!/usr/bin/env bash\necho Darwin\n' >"${mac}/uname"
+chmod +x "${mac}/uname"
+: >"${work}/log"
+LOG="${work}/log" FAIL_PULLS="${work}/fail" CACHED="${work}/cached" SMOKE_ENV=/dev/null \
+	PATH="${mac}:${bin}:${PATH}" bash "${repo}/scripts/smoke.sh" install "${archive}" RWQfakekey >/dev/null 2>&1
+expect "no docker call" 0 "$(grep -c '^docker' "${work}/log")"
+expect "init with --allow-unencrypted-disk" 1 "$(grep -c '^morzer init .*--install-units=false --allow-unencrypted-disk --signing-key RWQfakekey$' "${work}/log")"
+expect "then apply" "morzer --verbose apply" "$(tail -n1 "${work}/log")"
+
+echo "# doctor fails on a failing check, but FileVault's"
+dbin=${work}/dbin
+mkdir -p "${dbin}"
+cp "${bin}/sudo" "${dbin}/"
+cat >"${dbin}/morzer" <<'EOF2'
+#!/usr/bin/env bash
+[ "$1" = doctor ] || exit 0
+printf '%s' "${REPORT}"
+exit 3
+EOF2
+chmod +x "${dbin}/morzer"
+doctor() { # doctor <results JSON array, or nothing for no report>
+	REPORT=${1:+"{\"data\": {\"results\": $1}}"} SMOKE_ENV=/dev/null PATH="${dbin}:${PATH}" \
+		bash "${repo}/scripts/smoke.sh" doctor
+}
+vault='{"id": "secrets.disk-encryption", "status": "fail", "message": "FileVault is off"}'
+if out=$(doctor "[${vault}, {\"id\": \"runtime.health\", \"status\": \"ok\"}]" 2>&1); then
+	ok "FileVault's alone passes"
+else
+	fail "FileVault's alone passes: ${out}"
+fi
+if out=$(doctor "[${vault}, {\"id\": \"runtime.health\", \"status\": \"fail\"}]" 2>&1); then
+	fail "another fails it: it passed"
+else
+	case "${out}" in *"morzer doctor failed: runtime.health") ok "another fails it, named" ;; *) fail "another fails it, named: ${out}" ;; esac
+fi
+if out=$(doctor "" 2>&1); then fail "no report fails it: it passed"; else ok "no report fails it"; fi
 
 echo "# tamper: morzer must refuse both altered copies, for the right reason"
 # A signed bundle as morzer lays it out, its "signature" the hash of

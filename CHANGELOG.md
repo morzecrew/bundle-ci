@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-10
+
 ### Added
 
 - **A bundle made for a Mac alone can be smoke-tested and published.** `bundle.yml` takes `smoke-platform: darwin`, which installs the archive on a GitHub-hosted Apple-silicon Mac, then runs `morzer doctor` and the smoke hooks there, in place of the Linux rigs. It runs no `smoke-update`.
@@ -199,7 +201,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `scripts/rehearse.sh` runs the smoke jobs' install, hooks, update and rollback on a workstation, from a product's root.
 - A product names its component keys, schema label, operator secrets and probe paths as inputs, and adds its own smoke checks as hooks in `.github/smoke.d`.
 
-[Unreleased]: https://github.com/morzecrew/bundle-ci/compare/v0.14.1...HEAD
+[Unreleased]: https://github.com/morzecrew/bundle-ci/compare/v0.15.0...HEAD
+[0.15.0]: https://github.com/morzecrew/bundle-ci/compare/v0.14.1...v0.15.0
 [0.14.1]: https://github.com/morzecrew/bundle-ci/compare/v0.14.0...v0.14.1
 [0.14.0]: https://github.com/morzecrew/bundle-ci/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/morzecrew/bundle-ci/compare/v0.12.2...v0.13.0

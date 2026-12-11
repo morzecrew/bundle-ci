@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.1] - 2026-12-11
+
 ### Added
 
 - On a Mac, a failed smoke install runs the product's own `diagnose` from its smoke hooks' directory, after `morzer status` and `morzer logs`, to show what its hooks started beside the installation.
@@ -215,7 +217,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `scripts/rehearse.sh` runs the smoke jobs' install, hooks, update and rollback on a workstation, from a product's root.
 - A product names its component keys, schema label, operator secrets and probe paths as inputs, and adds its own smoke checks as hooks in `.github/smoke.d`.
 
-[Unreleased]: https://github.com/morzecrew/bundle-ci/compare/v0.16.0...HEAD
+[Unreleased]: https://github.com/morzecrew/bundle-ci/compare/v0.16.1...HEAD
+[0.16.1]: https://github.com/morzecrew/bundle-ci/compare/v0.16.0...v0.16.1
 [0.16.0]: https://github.com/morzecrew/bundle-ci/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/morzecrew/bundle-ci/compare/v0.14.1...v0.15.0
 [0.14.1]: https://github.com/morzecrew/bundle-ci/compare/v0.14.0...v0.14.1

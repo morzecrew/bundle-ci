@@ -12,7 +12,7 @@
 #   smoke.sh rollback <published> <new>     `sudo morzer rollback` from <new> to <published>
 #   smoke.sh tamper <archive>               `sudo morzer update` refuses altered copies
 #   smoke.sh doctor                         `morzer status`, and `morzer doctor` fails nothing
-#   smoke.sh diagnose                       `morzer status` and the Compose logs (a Mac: morzer's)
+#   smoke.sh diagnose                       `morzer status` and the Compose logs (a Mac: morzer's, then the hooks' diagnose)
 #   smoke.sh free-disk                      room for the release's disk requirement
 #
 # `install` and `update` first pull every image the archive pins, retrying,
@@ -245,6 +245,8 @@ diagnose() {
 	sudo morzer status || true
 	if [ "$(uname -s)" = Darwin ]; then
 		sudo morzer logs --tail 200 || true
+		# The product's own: what its hooks started beside the installation.
+		if [ -x "${SMOKE_HOOKS:-}/diagnose" ]; then "${SMOKE_HOOKS}/diagnose" || true; fi
 		return 0
 	fi
 	[ -n "${SMOKE_PROJECT:-}" ] || return 0

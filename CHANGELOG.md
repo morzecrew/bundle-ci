@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- On a Mac, a failed smoke install runs the product's own `diagnose` from its smoke hooks' directory, after `morzer status` and `morzer logs`, to show what its hooks started beside the installation.
+
+### Fixed
+
+- On a Mac, an install that waits out its health checks now fails within 20 minutes, so the diagnosis runs. It ran past the job's 30 minutes, which cancelled the job before any diagnosis.
+
 ## [0.16.0] - 2026-12-11
 
 ### Added

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `smoke-platform: linux darwin` smoke-tests a bundle in the Linux rigs and on a Mac both, for a release that runs Compose on Linux and launchd on a Mac. The Mac runs the hooks in the new `smoke-hooks-darwin` when it is set.
+
 ## [0.15.0] - 2026-12-10
 
 ### Added

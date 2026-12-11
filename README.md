@@ -226,7 +226,8 @@ held in one that allows `main`.
 | `init-args` | — | what each smoke install adds to `morzer init`, split on whitespace: `--domain`, a `--set` for each parameter with no default, which `init` refuses without; a `--set` the installed release does not declare is left out, so a parameter the new release drops can stay for the published one |
 | `health-port`, `probe-paths` | `8081`, `/__platform_healthz /health` | what a probe asks the edge's loopback port for; empty `probe-paths` for a bundle that serves no HTTP, which leaves its manifest's health checks, run at every apply |
 | `smoke-hooks` | `.github/smoke.d` | the product's smoke hooks |
-| `smoke-platform` | `linux` | `darwin` smoke-tests a bundle made for `darwin/arm64` alone on a Mac, in place of the rigs ([below](#on-a-mac)); it needs `morzer-version` 0.24.0 or later |
+| `smoke-platform` | `linux` | where the smoke tests install, space-separated: `darwin` smoke-tests the bundle on a Mac, in place of the rigs, and `linux darwin` in both, for a release that runs on both ([below](#on-a-mac)); a Mac needs `morzer-version` 0.24.0 or later |
+| `smoke-hooks-darwin` | `smoke-hooks` | the Mac's smoke hooks, laid out as `smoke-hooks` |
 | `smoke-update` | `true` | `false` skips `smoke-update`, for a release that can't be updated to in place, such as one that renames a parameter with no default, and is installed again instead; set it back once that release is published to the channel `smoke-update` reads |
 | `dev-pubkey`, `release-pubkey` | — | the public keys the dev and release builds are verified with, and `smoke-update` trusts the published bundle by |
 | `ship-pubkey` | `false` | ship the public half of the key the build signs with as the bundle's `minisign.pub`, so `morzer init` given no key can trust a release on first use; needs `morzer-version` 0.15.0 or later. Each channel ships its own key, ephemeral, dev or release, so a bundle never carries one its signature doesn't match: don't commit a `minisign.pub` of your own |
@@ -328,11 +329,14 @@ fit it as well as the new one.
 
 #### On a Mac
 
-A bundle made for `darwin/arm64` alone, such as one on morzer's `launchd`
-runtime, can't install in a Linux rig. With `smoke-platform: darwin`,
-`smoke-install` and `smoke-update` don't run: `smoke-install-darwin` installs
-the archive on a GitHub-hosted Apple-silicon Mac (`macos-15`), which has no
-Docker and allows `sudo`, one job per wave as above. `publish.yml` waits for it
+A bundle on morzer's `launchd` runtime can't install in a Linux rig. With
+`smoke-platform: darwin`, `smoke-install` and `smoke-update` don't run:
+`smoke-install-darwin` installs the archive on a GitHub-hosted Apple-silicon
+Mac (`macos-15`), which has no Docker and allows `sudo`, one job per wave as
+above. A release that runs Compose on Linux and launchd on a Mac (morzer
+0.25.0's `runs_on`) takes `smoke-platform: linux darwin`, and both run. The
+Mac runs the hooks in `smoke-hooks-darwin` when it is set, its waves its own,
+since a rig's hooks reach for Docker. `publish.yml` waits for it
 as it waits for the rigs, since the caller's publish needs the bundle job.
 
 1. minisign, morzer (`morzer-version`) and sops for `darwin/arm64` go into

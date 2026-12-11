@@ -1,8 +1,8 @@
 # Build, sign and smoke-test one bundle of the calling product. A product's
 # main, release and pull-request workflows call it, and the first two then
-# call publish.yml with its outputs. A bundle made for a Mac alone
-# (`smoke-platform: darwin`) is smoke-tested on a Mac, by smoke-install-darwin,
-# in place of the Linux rigs.
+# call publish.yml with its outputs. A bundle that runs on a Mac
+# (`smoke-platform` naming darwin) is smoke-tested on a Mac, by
+# smoke-install-darwin, in place of the Linux rigs or beside them.
 #
 # Bundle code runs as root in the smoke jobs, so no job here can write
 # packages: a called workflow's jobs are checked against the caller's grant
@@ -102,9 +102,13 @@ on:
         type: string
         default: .github/smoke.d
       smoke-platform:
-        description: "Where the smoke tests install the bundle: linux, in a rig (smoke-install, smoke-update), or darwin, for a bundle made for darwin/arm64 alone, on a GitHub-hosted Apple-silicon Mac (smoke-install-darwin), with morzer-version 0.24.0 or later; darwin runs no smoke-update"
+        description: "Where the smoke tests install the bundle, space-separated: linux, in a rig (smoke-install, smoke-update), and darwin, on a GitHub-hosted Apple-silicon Mac (smoke-install-darwin), with morzer-version 0.24.0 or later; darwin runs no smoke-update. \"linux darwin\" runs both, for a release that runs on both (morzer 0.25.0's runs_on)"
         type: string
         default: linux
+      smoke-hooks-darwin:
+        description: "smoke-install-darwin's directory of smoke hooks, laid out as smoke-hooks; empty for smoke-hooks itself"
+        type: string
+        default: ""
       smoke-update:
         description: "Run smoke-update, which updates the published bundle to this build; false for a release that can't be updated to in place and is installed again instead, until it is published"
         type: boolean
@@ -188,6 +192,7 @@ jobs:
       project: ${{ steps.build.outputs.project }}
       package: ${{ steps.package.outputs.ref }}
       waves: ${{ steps.waves.outputs.waves }}
+      waves-darwin: ${{ steps.waves.outputs.waves-darwin }}
     steps:
       - name: Install git, curl, ca-certificates and jq
         run: |
@@ -202,19 +207,25 @@ jobs:
           persist-credentials: false
 
       # One smoke-install job per wave-*/ of the smoke hooks, side by side;
-      # [""] is one job, for hooks in no wave.
+      # [""] is one job, for hooks in no wave. smoke-install-darwin's from its
+      # own hooks.
       - name: List the smoke waves
         id: waves
         env:
           HOOKS: ${{ inputs.smoke-hooks }}
+          HOOKS_DARWIN: ${{ inputs.smoke-hooks-darwin || inputs.smoke-hooks }}
         run: |
           shopt -s nullglob
-          waves=()
-          for dir in "${HOOKS}"/wave-*/; do
-            waves+=("$(basename "${dir}")")
-          done
-          [ ${#waves[@]} -gt 0 ] || waves=("")
-          printf 'waves=%s\n' "$(printf '%s\n' "${waves[@]}" | jq -R . | jq -cs .)" >>"${GITHUB_OUTPUT}"
+          list() {
+            local waves=() dir
+            for dir in "$1"/wave-*/; do
+              waves+=("$(basename "${dir}")")
+            done
+            [ ${#waves[@]} -gt 0 ] || waves=("")
+            printf '%s\n' "${waves[@]}" | jq -R . | jq -cs .
+          }
+          printf 'waves=%s\n' "$(list "${HOOKS}")" >>"${GITHUB_OUTPUT}"
+          printf 'waves-darwin=%s\n' "$(list "${HOOKS_DARWIN}")" >>"${GITHUB_OUTPUT}"
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -459,7 +470,7 @@ jobs:
 
   smoke-install:
     needs: build
-    if: needs.build.outputs.proceed == 'true' && inputs.smoke-platform != 'darwin'
+    if: needs.build.outputs.proceed == 'true' && contains(inputs.smoke-platform, 'linux')
     name: ${{ matrix.wave && format('smoke-install ({0})', matrix.wave) || 'smoke-install' }}
     # Each wave installs in a rig of its own; one failing leaves the others
     # running, so a run names every failing wave.
@@ -608,7 +619,7 @@ jobs:
 
   smoke-update:
     needs: build
-    if: needs.build.outputs.proceed == 'true' && inputs.smoke-update && inputs.smoke-platform != 'darwin'
+    if: needs.build.outputs.proceed == 'true' && inputs.smoke-update && contains(inputs.smoke-platform, 'linux')
     runs-on: ${{ inputs.runs-on }}
     timeout-minutes: 45
     permissions:
@@ -811,7 +822,7 @@ jobs:
         if: always()
         run: bash .bundle-ci/scripts/rig.sh stop "${RIG}"
 
-  # smoke-install for a bundle made for a Mac alone: the install on a Mac, as
+  # smoke-install for a bundle that runs on a Mac: the install on a Mac, as
   # root, with no rig and no Docker, which a GitHub-hosted macOS runner has
   # neither of. Each launchd service's payload morzer fetches itself, and
   # `apply` waits for the services' and the release's health checks, so no
@@ -820,12 +831,12 @@ jobs:
   # tamper check on the Mac, and the first release has nothing to update from.
   smoke-install-darwin:
     needs: build
-    if: needs.build.outputs.proceed == 'true' && inputs.smoke-platform == 'darwin'
+    if: needs.build.outputs.proceed == 'true' && contains(inputs.smoke-platform, 'darwin')
     name: ${{ matrix.wave && format('smoke-install-darwin ({0})', matrix.wave) || 'smoke-install-darwin' }}
     strategy:
       fail-fast: false
       matrix:
-        wave: ${{ fromJSON(needs.build.outputs.waves) }}
+        wave: ${{ fromJSON(needs.build.outputs.waves-darwin) }}
     # Apple silicon, disposable, with sudo: `runs-on` names the Linux runner
     # the build and the publish run on.
     runs-on: macos-15
@@ -837,7 +848,7 @@ jobs:
     env:
       SMOKE_OPERATOR_SECRETS: ${{ inputs.operator-secrets }}
       SMOKE_INIT_ARGS: ${{ inputs.init-args }}
-      SMOKE_HOOKS: ${{ github.workspace }}/${{ inputs.smoke-hooks }}
+      SMOKE_HOOKS: ${{ github.workspace }}/${{ inputs.smoke-hooks-darwin || inputs.smoke-hooks }}
       SMOKE_LIB: ${{ github.workspace }}/.bundle-ci/scripts/smoke-lib.sh
     steps:
       # The product's checkout carries its smoke hooks.

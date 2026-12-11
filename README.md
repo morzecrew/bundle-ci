@@ -363,6 +363,13 @@ process left running for the rest of the job. A release that changes the Mac's
 network, a pf kill switch say, needs a pre-apply hook that lets the runner's
 own connections through first, or the job loses GitHub once `apply` starts it.
 
+The install has 20 minutes, within the job's 30, so an `apply` that waits out
+its health checks fails the step rather than the job's time. On a failure,
+`morzer status` and `morzer logs` follow, and then `diagnose` in the hooks'
+directory when it is executable, for what the hooks started beside the
+installation: a stand-in's logs, say. It is not a `*.sh`, which would run as a
+hook.
+
 There is no `smoke-update` on a Mac: it would need oras on the Mac and a
 tamper check its tools run, and the first release has nothing published to
 update from. `health-port`, `probe-paths`, `image-cache` and `smoke-update` do

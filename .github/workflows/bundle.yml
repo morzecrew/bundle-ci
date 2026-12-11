@@ -880,7 +880,10 @@ jobs:
           sudo chmod 0755 /usr/local/bin
           bash .bundle-ci/scripts/tools.sh minisign morzer sops
 
+      # Within the job's time, so an apply that waits out its 15-minute health
+      # step and then its compensation fails the step, and Diagnose still runs.
       - name: Install the bundle
+        timeout-minutes: 20
         env:
           ARCHIVE: ${{ needs.build.outputs.archive }}
           PUBKEY: ${{ needs.build.outputs.pubkey }}
@@ -910,5 +913,5 @@ jobs:
           done
 
       - name: Diagnose
-        if: failure()
+        if: failure() || cancelled()
         run: bash .bundle-ci/scripts/smoke.sh diagnose

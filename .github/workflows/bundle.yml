@@ -122,7 +122,7 @@ on:
         type: string
         default: ""
       dev-mldsa-pubkey:
-        description: "The ML-DSA-65 public key (`mldsa65:…`) of the dev channel's bundles: with the mldsa-key secret, each carries an ML-DSA signature beside minisign's (`morzer release sign`), and smoke-install requires it; needs morzer-version 0.25.0 or later"
+        description: "The ML-DSA-65 public key (`mldsa65:…`) of the dev channel's bundles: with the mldsa-key secret, each carries an ML-DSA signature beside minisign's (`morzer release sign`), which the build verifies and smoke-install trusts the key of; needs morzer-version 0.25.0 or later"
         type: string
         default: ""
       release-mldsa-pubkey:

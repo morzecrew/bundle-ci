@@ -221,9 +221,10 @@ halves beside the minisign ones:
       mldsa-key: ${{ secrets.MLDSA_DEV_KEY }}
 ```
 
-The build then signs with `morzer release sign`, both keys, and
-`smoke-install` installs with both public keys, so the ML-DSA signature is
-required there. One half without the other fails the build. A pull request's
+The build then signs with `morzer release sign`, both keys, and verifies the
+result with both public keys. `smoke-install` installs with both, so a bad
+ML-DSA signature fails it (morzer 0.25 checks one that is there, and doesn't
+yet require one). One half without the other fails the build. A pull request's
 build, signed by throwaway keys, has an ML-DSA one too where `morzer-version`
 is 0.25.0 or later.
 

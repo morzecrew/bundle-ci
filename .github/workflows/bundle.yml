@@ -121,6 +121,14 @@ on:
         description: The minisign public key of released bundles
         type: string
         default: ""
+      dev-mldsa-pubkey:
+        description: "The ML-DSA-65 public key (`mldsa65:…`) of the dev channel's bundles: with the mldsa-key secret, each carries an ML-DSA signature beside minisign's (`morzer release sign`), and smoke-install requires it; needs morzer-version 0.25.0 or later"
+        type: string
+        default: ""
+      release-mldsa-pubkey:
+        description: The ML-DSA-65 public key of released bundles, as dev-mldsa-pubkey
+        type: string
+        default: ""
       ship-pubkey:
         description: "Ship the public half of the key the build signs with in the bundle as minisign.pub, so `morzer init` given no key can trust a release on first use; needs morzer-version 0.15.0 or later"
         type: boolean
@@ -144,6 +152,9 @@ on:
     secrets:
       minisign-key:
         description: The minisign secret key, for dev and release signing
+        required: false
+      mldsa-key:
+        description: "The ML-DSA-65 key `morzer release key generate` writes, for dev and release signing beside minisign-key, with dev-mldsa-pubkey or release-mldsa-pubkey"
         required: false
     outputs:
       version:
@@ -187,6 +198,7 @@ jobs:
       version: ${{ steps.build.outputs.version }}
       archive: ${{ steps.archive.outputs.archive }}
       pubkey: ${{ steps.sign.outputs.pubkey }}
+      pq-pubkey: ${{ steps.sign.outputs.pq-pubkey }}
       proceed: ${{ steps.existing.outputs.proceed }}
       images: ${{ steps.archive.outputs.images }}
       project: ${{ steps.build.outputs.project }}
@@ -320,13 +332,17 @@ jobs:
       # file and the signature covers it: the key shipped is the public half of
       # the one the bundle is signed with, ephemeral, dev or release, so it
       # verifies on every channel. A key made here is a throwaway; dev and
-      # release secrets are written only where they sign.
+      # release secrets are written only where they sign. An ML-DSA key signs
+      # beside it where one is passed, and under ephemeral where morzer signs
+      # with one (0.25.0 and later), so pull requests rehearse both.
       - name: Choose the signing key
         id: key
         env:
           SIGNING: ${{ inputs.signing }}
           DEV_PUBKEY: ${{ inputs.dev-pubkey }}
           RELEASE_PUBKEY: ${{ inputs.release-pubkey }}
+          DEV_MLDSA_PUBKEY: ${{ inputs.dev-mldsa-pubkey }}
+          RELEASE_MLDSA_PUBKEY: ${{ inputs.release-mldsa-pubkey }}
           SHIP_PUBKEY: ${{ inputs.ship-pubkey }}
           BUNDLE_DIR: ${{ inputs.bundle-dir }}
         run: |
@@ -334,12 +350,19 @@ jobs:
           ephemeral)
             (umask 077 && minisign -G -W -p "${RUNNER_TEMP}/ephemeral.pub" -s "${RUNNER_TEMP}/ephemeral.key" >/dev/null)
             pubkey=$(sed -n 2p "${RUNNER_TEMP}/ephemeral.pub")
+            pq=
+            version=$(morzer --version | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
+            if [ "$(printf '%s\n' 0.25.0 "${version}" | sort -V | head -1)" = 0.25.0 ]; then
+              out=$(morzer release key generate "${RUNNER_TEMP}/ephemeral.mldsa65" --json)
+              pq=$(jq -r '.data.public_key' <<<"${out}")
+            fi
             ;;
-          dev) pubkey=${DEV_PUBKEY} ;;
-          release) pubkey=${RELEASE_PUBKEY} ;;
+          dev) pubkey=${DEV_PUBKEY} pq=${DEV_MLDSA_PUBKEY} ;;
+          release) pubkey=${RELEASE_PUBKEY} pq=${RELEASE_MLDSA_PUBKEY} ;;
           *) echo "::error::unknown signing '${SIGNING}'"; exit 1 ;;
           esac
           [ -n "${pubkey}" ] || { echo "::error::no ${SIGNING} public key was passed"; exit 1; }
+          echo "pq-pubkey=${pq}" >>"${GITHUB_OUTPUT}"
           if [ "${SHIP_PUBKEY}" = true ]; then
             printf 'untrusted comment: minisign public key, %s signing\n%s\n' "${SIGNING}" "${pubkey}" \
               >"${BUNDLE_DIR}/minisign.pub"
@@ -400,24 +423,48 @@ jobs:
         env:
           SIGNING: ${{ inputs.signing }}
           MINISIGN_KEY: ${{ secrets.minisign-key }}
+          MLDSA_KEY: ${{ secrets.mldsa-key }}
           PUBKEY: ${{ steps.key.outputs.pubkey }}
+          PQ_PUBKEY: ${{ steps.key.outputs.pq-pubkey }}
           BUNDLE_DIR: ${{ inputs.bundle-dir }}
         run: |
           umask 077
-          key="${RUNNER_TEMP}/minisign.key"
-          trap 'rm -f "${key}" "${RUNNER_TEMP}/ephemeral.key"' EXIT
+          key="${RUNNER_TEMP}/minisign.key" pq="${RUNNER_TEMP}/mldsa65.key"
+          trap 'rm -f "${key}" "${pq}" "${RUNNER_TEMP}/ephemeral.key" "${RUNNER_TEMP}/ephemeral.mldsa65"' EXIT
           case "${SIGNING}" in
-          ephemeral) mv "${RUNNER_TEMP}/ephemeral.key" "${key}" ;;
+          ephemeral)
+            mv "${RUNNER_TEMP}/ephemeral.key" "${key}"
+            [ -z "${PQ_PUBKEY}" ] || mv "${RUNNER_TEMP}/ephemeral.mldsa65" "${pq}"
+            ;;
           dev | release)
             [ -n "${MINISIGN_KEY}" ] || { echo "::error::no ${SIGNING} signing key was passed"; exit 1; }
             printf '%s\n' "${MINISIGN_KEY}" >"${key}"
             chmod 0600 "${key}"
+            # Both halves or neither: a key alone would sign what nothing checks,
+            # a public key alone what nothing signs.
+            if [ -n "${PQ_PUBKEY}" ] && [ -z "${MLDSA_KEY}" ]; then
+              echo "::error::${SIGNING}-mldsa-pubkey was passed and no mldsa-key"; exit 1
+            elif [ -z "${PQ_PUBKEY}" ] && [ -n "${MLDSA_KEY}" ]; then
+              echo "::error::mldsa-key was passed and no ${SIGNING}-mldsa-pubkey"; exit 1
+            fi
+            [ -z "${MLDSA_KEY}" ] || printf '%s\n' "${MLDSA_KEY}" >"${pq}"
             ;;
           esac
-          minisign -S -s "${key}" -m "${BUNDLE_DIR}/SHA256SUMS" >/dev/null
-          # With a shipped key, verify also checks the signature against it.
-          morzer release verify "${BUNDLE_DIR}" --signing-key "${PUBKEY}"
+          if [ -n "${PQ_PUBKEY}" ]; then
+            # PQSUMS and its ML-DSA signature, then SHA256SUMS again, listing
+            # them, and its minisign signature.
+            if ! out=$(morzer release sign "${BUNDLE_DIR}" --key "${pq}" --key "${key}" --json); then
+              printf '%s\n' "${out}" >&2
+              exit 1
+            fi
+            # With a shipped key, verify also checks the signature against it.
+            morzer release verify "${BUNDLE_DIR}" --signing-key "${PUBKEY}" --signing-key "${PQ_PUBKEY}"
+          else
+            minisign -S -s "${key}" -m "${BUNDLE_DIR}/SHA256SUMS" >/dev/null
+            morzer release verify "${BUNDLE_DIR}" --signing-key "${PUBKEY}"
+          fi
           echo "pubkey=${PUBKEY}" >>"${GITHUB_OUTPUT}"
+          echo "pq-pubkey=${PQ_PUBKEY}" >>"${GITHUB_OUTPUT}"
 
       - name: Archive
         id: archive
@@ -579,7 +626,8 @@ jobs:
         env:
           ARCHIVE: ${{ needs.build.outputs.archive }}
           PUBKEY: ${{ needs.build.outputs.pubkey }}
-        run: bash .bundle-ci/scripts/rig.sh exec "${RIG}" bash /rig/smoke.sh install "/rig/dist/${ARCHIVE}" "${PUBKEY}"
+          PQ_PUBKEY: ${{ needs.build.outputs.pq-pubkey }}
+        run: bash .bundle-ci/scripts/rig.sh exec "${RIG}" bash /rig/smoke.sh install "/rig/dist/${ARCHIVE}" "${PUBKEY}" "${PQ_PUBKEY}"
 
       - name: Probe
         run: bash .bundle-ci/scripts/rig.sh exec "${RIG}" bash /rig/smoke.sh probe
@@ -887,7 +935,8 @@ jobs:
         env:
           ARCHIVE: ${{ needs.build.outputs.archive }}
           PUBKEY: ${{ needs.build.outputs.pubkey }}
-        run: bash .bundle-ci/scripts/smoke.sh install "${RUNNER_TEMP}/dist/${ARCHIVE}" "${PUBKEY}"
+          PQ_PUBKEY: ${{ needs.build.outputs.pq-pubkey }}
+        run: bash .bundle-ci/scripts/smoke.sh install "${RUNNER_TEMP}/dist/${ARCHIVE}" "${PUBKEY}" "${PQ_PUBKEY}"
 
       - name: Status and doctor
         run: bash .bundle-ci/scripts/smoke.sh doctor

@@ -178,6 +178,8 @@ rollback() {
 # a file morzer does not parse (so nothing but the check can refuse it): one
 # under the signed SHA256SUMS, refused as a checksum mismatch, and one with
 # SHA256SUMS rewritten to match, refused as a signature that does not verify.
+# A bundle `morzer release sign` signed carries PQSUMS too, which SHA256SUMS
+# lists: the file is never one of those, and PQSUMS is rewritten as well.
 # Either way the installed release stays. The update to <archive> itself,
 # which bundle.yml runs next, is the control.
 tamper() {
@@ -191,7 +193,7 @@ tamper() {
 	root=$(grep -E '(^|/)SHA256SUMS$' "${work}/list" | awk '{ print length, $0 }' | sort -n | sed -n '1s/^[0-9]* //p')
 	[ -n "${root}" ] || die "${archive} holds no SHA256SUMS"
 	root=${work}/x/$(dirname "${root}")
-	file=$(awk '$2 != "manifest.yaml" && $2 != "VERSION" { print $2; exit }' "${root}/SHA256SUMS")
+	file=$(awk '$2 != "manifest.yaml" && $2 != "VERSION" && $2 !~ /^PQSUMS/ { print $2; exit }' "${root}/SHA256SUMS")
 	[ -s "${root}/${file:-.}" ] || die "${archive} lists no file but its manifest and VERSION in SHA256SUMS"
 	pull_images "${archive}"
 
@@ -199,11 +201,19 @@ tamper() {
 	[ "$(head -c1 "${root}/${file}")" != A ] || byte=B
 	printf '%s' "${byte}" | dd of="${root}/${file}" bs=1 count=1 conv=notrunc 2>/dev/null
 	refuse_tampered "a byte of ${file} changed under the signed SHA256SUMS" 'checksum mismatch'
-	awk -v f="${file}" -v h="$(sha256sum "${root}/${file}" | cut -d' ' -f1)" \
-		'$2 == f { $0 = h "  " f } { print }' "${root}/SHA256SUMS" >"${work}/sums"
-	cat "${work}/sums" >"${root}/SHA256SUMS"
+	if [ -f "${root}/PQSUMS" ]; then
+		relist PQSUMS "${file}"
+		relist SHA256SUMS PQSUMS
+	fi
+	relist SHA256SUMS "${file}"
 	refuse_tampered "SHA256SUMS rewritten to match" 'signature does not verify'
 	rm -rf "${work}"
+}
+
+relist() { # <list> <file>: the file's line in the list, its digest now; with tamper's locals
+	awk -v f="$2" -v h="$(sha256sum "${root}/$2" | cut -d' ' -f1)" \
+		'$2 == f { $0 = h "  " f } { print }' "${root}/$1" >"${work}/sums"
+	cat "${work}/sums" >"${root}/$1"
 }
 
 refuse_tampered() { # <what was altered> <what morzer must say>: with tamper's locals

@@ -208,6 +208,25 @@ environment whose deployment rule allows `v*` tags alone, and give its name to
 the key by name, as above. `retention.yml` takes `environment` too, for a token
 held in one that allows `main`.
 
+A bundle can carry an ML-DSA-65 signature beside minisign's, which morzer
+checks where an installation trusts the key (`morzer release trust add`, or
+`--signing-key` at `init`). Make the key with `morzer release key generate
+<path>` (morzer 0.25.0 or later), which prints its public key, and pass both
+halves beside the minisign ones:
+
+```yaml
+      dev-mldsa-pubkey: ${{ vars.MLDSA_DEV_PUBKEY }}
+    secrets:
+      minisign-key: ${{ secrets.MINISIGN_DEV_KEY }}
+      mldsa-key: ${{ secrets.MLDSA_DEV_KEY }}
+```
+
+The build then signs with `morzer release sign`, both keys, and
+`smoke-install` installs with both public keys, so the ML-DSA signature is
+required there. One half without the other fails the build. A pull request's
+build, signed by throwaway keys, has an ML-DSA one too where `morzer-version`
+is 0.25.0 or later.
+
 ### `bundle.yml`'s inputs
 
 | Input | Default | |
@@ -230,6 +249,7 @@ held in one that allows `main`.
 | `smoke-hooks-darwin` | `smoke-hooks` | the Mac's smoke hooks, laid out as `smoke-hooks` |
 | `smoke-update` | `true` | `false` skips `smoke-update`, for a release that can't be updated to in place, such as one that renames a parameter with no default, and is installed again instead; set it back once that release is published to the channel `smoke-update` reads |
 | `dev-pubkey`, `release-pubkey` | — | the public keys the dev and release builds are verified with, and `smoke-update` trusts the published bundle by |
+| `dev-mldsa-pubkey`, `release-mldsa-pubkey` | — | the ML-DSA-65 public keys (`mldsa65:…`) of the dev and release builds: with the `mldsa-key` secret, each build carries an ML-DSA signature too ([above](#a-products-callers)); needs `morzer-version` 0.25.0 or later |
 | `ship-pubkey` | `false` | ship the public half of the key the build signs with as the bundle's `minisign.pub`, so `morzer init` given no key can trust a release on first use; needs `morzer-version` 0.15.0 or later. Each channel ships its own key, ephemeral, dev or release, so a bundle never carries one its signature doesn't match: don't commit a `minisign.pub` of your own |
 | `image-cache` | `true` | on a self-hosted runner, load the pinned images from the runner's cache (below) |
 | `container-options` | `--dns 1.1.1.1 --dns 8.8.8.8` | Docker options for the job's container, as for every workflow with one (`guard`, `pin`, `publish`, `retention` too): public resolvers, since the runner's have failed inside job containers; empty for the runner's own, on a self-hosted runner with internal DNS only |

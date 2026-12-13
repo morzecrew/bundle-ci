@@ -18,7 +18,8 @@
 # nothing and tells init to go on with FileVault off, and `doctor` fails on a
 # failing check but secrets.disk-encryption, and on no report. And that
 # `tamper` passes against a morzer that checks the sums and the signature,
-# and fails against one that updates anyway or refuses for another reason.
+# a bundle's with PQSUMS too, and fails against one that updates anyway or
+# refuses for another reason.
 set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -284,6 +285,14 @@ echo 1.0.0 >"${signed}/bundle/VERSION"
 echo "notes" >"${signed}/bundle/RELEASE.md"
 (cd "${signed}/bundle" && sha256sum manifest.yaml VERSION RELEASE.md >SHA256SUMS && sha256sum SHA256SUMS >SHA256SUMS.minisig)
 tar -C "${signed}" -I zstd -cf "${work}/signed.tar.zst" bundle
+# And one `morzer release sign` signed: PQSUMS lists the files, and
+# SHA256SUMS lists them, PQSUMS and its signatures, in morzer's order.
+mkdir -p "${signed}/pq"
+cp "${signed}/bundle/manifest.yaml" "${signed}/bundle/VERSION" "${signed}/bundle/RELEASE.md" "${signed}/pq/"
+(cd "${signed}/pq" && sha256sum manifest.yaml VERSION RELEASE.md >PQSUMS && echo '{}' >PQSUMS.sigs &&
+	sha256sum manifest.yaml VERSION PQSUMS PQSUMS.sigs RELEASE.md >SHA256SUMS && sha256sum SHA256SUMS >SHA256SUMS.minisig)
+mv "${signed}/bundle" "${signed}/classic" && mv "${signed}/pq" "${signed}/bundle"
+tar -C "${signed}" -I zstd -cf "${work}/signed-pq.tar.zst" bundle
 vbin=${work}/vbin
 mkdir -p "${vbin}"
 cp "${bin}/sudo" "${bin}/docker" "${bin}/sleep" "${vbin}/"
@@ -297,18 +306,25 @@ update)
 	d=$(mktemp -d)
 	tar -I zstd -xf "${*: -1}" -C "${d}"
 	cd "${d}/bundle" || exit 1
+	# The contents, then PQSUMS against SHA256SUMS, then the signature, as morzer checks them.
+	if ! sha256sum -c --status SHA256SUMS; then
+		sha256sum -c --quiet SHA256SUMS 2>/dev/null | sed 's/: FAILED$/: checksum mismatch/' >&2
+		exit 1
+	fi
+	if [ -f PQSUMS ] && ! awk 'NR == FNR { d[$2] = $1; next } d[$2] != $1 { exit 1 }' SHA256SUMS PQSUMS; then
+		echo "PQSUMS and SHA256SUMS disagree" >&2
+		exit 1
+	fi
 	sha256sum -c --status SHA256SUMS.minisig \
 		|| { echo "the bundle's signature does not verify against any configured signing key" >&2; exit 1; }
-	sha256sum -c --quiet SHA256SUMS 2>/dev/null | sed 's/: FAILED$/: checksum mismatch/' >&2
-	sha256sum -c --status SHA256SUMS
 	;;
 esac
 EOF
 chmod +x "${vbin}/morzer"
-tamper() { # tamper <mode>
+tamper() { # tamper <mode> [archive]
 	: >"${work}/log"
 	LOG="${work}/log" FAIL_PULLS="${work}/fail" CACHED="${work}/cached" MODE="$1" SMOKE_ENV=/dev/null \
-		PATH="${vbin}:${PATH}" bash "${repo}/scripts/smoke.sh" tamper "${work}/signed.tar.zst"
+		PATH="${vbin}:${PATH}" bash "${repo}/scripts/smoke.sh" tamper "${2:-${work}/signed.tar.zst}"
 }
 if out=$(tamper verify 2>&1); then ok "passes when morzer checks"; else fail "passes when morzer checks: ${out}"; fi
 expect "two updates, both refused" 2 "$(grep -c '^morzer --verbose update\|^morzer update' "${work}/log")"
@@ -316,6 +332,12 @@ case "${out}" in
 *"RELEASE.md changed under the signed SHA256SUMS (checksum mismatch)"*"rewritten to match (signature does not verify)"*)
 	ok "and names both refusals" ;;
 *) fail "and names both refusals: ${out}" ;;
+esac
+if out=$(tamper verify "${work}/signed-pq.tar.zst" 2>&1); then ok "passes on a bundle with PQSUMS"; else fail "passes on a bundle with PQSUMS: ${out}"; fi
+case "${out}" in
+*"RELEASE.md changed under the signed SHA256SUMS (checksum mismatch)"*"rewritten to match (signature does not verify)"*)
+	ok "and alters a file of the bundle's, PQSUMS rewritten too" ;;
+*) fail "and alters a file of the bundle's, PQSUMS rewritten too: ${out}" ;;
 esac
 if out=$(tamper accept 2>&1); then fail "fails when morzer updates anyway"; else ok "fails when morzer updates anyway"; fi
 case "${out}" in *"morzer updated to an archive"*) ok "and says so" ;; *) fail "and says so: ${out}" ;; esac

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Bundles can carry an ML-DSA-65 signature beside minisign's.** Pass `dev-mldsa-pubkey` or `release-mldsa-pubkey` and the `mldsa-key` secret, from `morzer release key generate`, and the build signs with `morzer release sign` and verifies both signatures; `smoke-install` trusts both keys. Pull requests sign with a throwaway ML-DSA key too on morzer 0.25.0 or later.
+
 ## [0.16.1] - 2026-12-11
 
 ### Added

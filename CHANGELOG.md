@@ -7,9 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-13
+
 ### Added
 
-- **Bundles can carry an ML-DSA-65 signature beside minisign's.** Pass `dev-mldsa-pubkey` or `release-mldsa-pubkey` and the `mldsa-key` secret, from `morzer release key generate`, and the build signs with `morzer release sign` and verifies both signatures; `smoke-install` trusts both keys. Pull requests sign with a throwaway ML-DSA key too on morzer 0.25.0 or later.
+- **Bundles can carry an ML-DSA-65 signature beside minisign's.** Pass `release-mldsa-pubkey` or `dev-mldsa-pubkey` and the `mldsa-key` secret from `morzer release key generate`: the build signs and verifies both, and `smoke-install` trusts both. Pull requests sign with a throwaway ML-DSA key too.
 
 ## [0.16.1] - 2026-12-11
 
@@ -221,7 +223,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `scripts/rehearse.sh` runs the smoke jobs' install, hooks, update and rollback on a workstation, from a product's root.
 - A product names its component keys, schema label, operator secrets and probe paths as inputs, and adds its own smoke checks as hooks in `.github/smoke.d`.
 
-[Unreleased]: https://github.com/morzecrew/bundle-ci/compare/v0.16.1...HEAD
+[Unreleased]: https://github.com/morzecrew/bundle-ci/compare/v0.17.0...HEAD
+[0.17.0]: https://github.com/morzecrew/bundle-ci/compare/v0.16.1...v0.17.0
 [0.16.1]: https://github.com/morzecrew/bundle-ci/compare/v0.16.0...v0.16.1
 [0.16.0]: https://github.com/morzecrew/bundle-ci/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/morzecrew/bundle-ci/compare/v0.14.1...v0.15.0
